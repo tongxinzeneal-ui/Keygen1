@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KEYSTONE // Access Terminal</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    min-height: 100vh; background: #04070a; color: #7dffb0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+    display: flex; align-items: center; justify-content: center; padding: 22px;
+    overflow-x: hidden; -webkit-tap-highlight-color: transparent;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, rgba(0,255,150,.04) 0 1px, transparent 1px 3px),
+                radial-gradient(ellipse at 50% -10%, rgba(0,255,150,.10), transparent 55%);
+    pointer-events: none; z-index: 0;
+  }
+  .panel {
+    position: relative; z-index: 1; width: 100%; max-width: 470px;
+    background: rgba(5,13,9,.88); border: 1px solid rgba(0,255,150,.28);
+    border-radius: 18px; padding: 26px 24px 22px;
+    box-shadow: 0 0 70px rgba(0,255,150,.10), inset 0 0 50px rgba(0,255,150,.035);
+    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: #2f8f63; margin-bottom: 22px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #35ff9a; box-shadow: 0 0 10px #35ff9a; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+  .label { font-size: 11px; letter-spacing: 2.4px; text-transform: uppercase; color: #2f8f63; margin-bottom: 10px; }
+  .code {
+    font-size: clamp(34px, 11vw, 50px); font-weight: 700; letter-spacing: 4px;
+    color: #b6ffd8; text-shadow: 0 0 26px rgba(60,255,160,.45); line-height: 1.1;
+    margin-bottom: 6px; user-select: all; -webkit-user-select: all; word-break: break-all;
+  }
+  .code .gap { display: inline-block; width: 12px; }
+  .bar-wrap { margin: 20px 0 8px; height: 6px; border-radius: 99px; background: rgba(0,255,150,.1); overflow: hidden; }
+  .bar { height: 100%; width: 100%; border-radius: 99px; background: linear-gradient(90deg, #14d97a, #7dffb0); box-shadow: 0 0 14px rgba(60,255,160,.6); transition: width .25s linear; }
+  .timer-row { display: flex; justify-content: space-between; font-size: 12px; color: #2f8f63; letter-spacing: 1.4px; }
+  .timer-row b { color: #7dffb0; font-weight: 600; }
+  .actions { display: flex; gap: 10px; margin-top: 22px; }
+  button {
+    flex: 1; font-family: inherit; font-size: 12.5px; letter-spacing: 1.6px; text-transform: uppercase;
+    padding: 12px 10px; border-radius: 11px; border: 1px solid rgba(0,255,150,.35);
+    background: rgba(0,255,150,.08); color: #8effc0; cursor: pointer; transition: .15s;
+    touch-action: manipulation;
+  }
+  button:hover { background: rgba(0,255,150,.18); color: #d6ffe8; }
+  button:active { transform: scale(.97); }
+  .note { margin-top: 18px; font-size: 11.5px; line-height: 1.65; color: #2b7a56; }
+  .note code { color: #7dffb0; background: rgba(0,255,150,.08); padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="brand"><span class="dot"></span> Keystone · Access Terminal</div>
+  <div class="label">Current entry code</div>
+  <div class="code" id="code">········</div>
+  <div class="bar-wrap"><div class="bar" id="bar"></div></div>
+  <div class="timer-row">
+    <span>ROTATES IN <b id="timer">5:00</b></span>
+    <span id="bucket" style="opacity:.55">—</span>
+  </div>
+  <div class="actions">
+    <button id="copy">Copy code</button>
+    <button id="sync">Resync</button>
+  </div>
+  <p class="note">
+    Type this 8-digit code into the calculator and press <code>=</code>.
+    The code rotates every 5 minutes on a fixed schedule — no server, no network call.
+  </p>
+</div>
+<script>
+const CODE_SALT = 0x5f3a9c1;
+const CODE_PERIOD = 5 * 60 * 1000;
+function codeBucket(ms) { return Math.floor(ms / CODE_PERIOD); }
+function deriveCode(bucket) {
+  let x = (bucket ^ CODE_SALT) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0;
+  let y = Math.imul(x ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  y = (y ^ (y >>> 13)) >>> 0;
+  y = Math.imul(y, 0xc2b2ae35) >>> 0;
+  y = (y ^ (y >>> 16)) >>> 0;
+  return String(10000000 + (y % 90000000));
+}
+const codeEl = document.getElementById('code');
+const barEl = document.getElementById('bar');
+const timerEl = document.getElementById('timer');
+const bucketEl = document.getElementById('bucket');
+function fmt(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return String(Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0');
+}
+let shown = '';
+function tick() {
+  const now = Date.now();
+  const b = codeBucket(now);
+  const c = deriveCode(b);
+  const remaining = CODE_PERIOD - (now % CODE_PERIOD);
+  if (c !== shown) { shown = c; codeEl.innerHTML = c.slice(0, 4) + '<span class="gap"></span>' + c.slice(4); }
+  timerEl.textContent = fmt(remaining);
+  barEl.style.width = ((remaining / CODE_PERIOD) * 100).toFixed(2) + '%';
+  bucketEl.textContent = '#' + (b + 1);
+}
+document.getElementById('copy').addEventListener('click', async () => {
+  const btn = document.getElementById('copy');
+  try { await navigator.clipboard.writeText(shown); btn.textContent = 'Copied ✓'; }
+  catch (e) { btn.textContent = 'Copy failed'; }
+  setTimeout(() => { btn.textContent = 'Copy code'; }, 1400);
+});
+document.getElementById('sync').addEventListener('click', () => { shown = ''; tick(); });
+tick();
+setInterval(tick, 250);
+</script>
+</body>
+</html>
